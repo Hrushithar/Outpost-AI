@@ -1,7 +1,8 @@
 import { google } from "@ai-sdk/google";
-import { streamText, convertToModelMessages, type UIMessage } from "ai";
+import { createGroq, groq } from "@ai-sdk/groq";
+import { APICallError, RetryError, streamText, convertToModelMessages, type UIMessage } from "ai";
 import { agentToolDefs } from "@/lib/agent-tools";
-import { PROMPT_LIMIT_ERROR } from "@/lib/plan-limits";
+import { GEMINI_BILLING_ERROR, GROQ_RATE_LIMIT_ERROR, PROMPT_LIMIT_ERROR } from "@/lib/plan-limits";
 import { checkUser } from "@/actions/check-user";
 import { canAccessWorkspace } from "@/lib/workspace-access";
 import { getPromptUsage, getWorkspaceOwnerId, recordPrompt } from "@/lib/billing";
@@ -59,25 +60,51 @@ export async function POST(req: Request) {
   if (messages.at(-1)?.role === "user") {
     ownerId = await getWorkspaceOwnerId(workspaceId);
     const { used, limit } = await getPromptUsage(ownerId);
-    // Checked before calling Gemini, so an exhausted plan costs nothing.
+    // Checked before calling the model, so an exhausted plan costs nothing.
     if (used >= limit) return Response.json({ error: PROMPT_LIMIT_ERROR, used, limit }, { status: 402 });
   }
 
+  const inferenceUrl = process.env.INFERENCE_SERVICE_URL?.trim();
+  const inferenceToken = process.env.INFERENCE_SERVICE_TOKEN?.trim();
+  if (inferenceUrl && !inferenceToken) {
+    return new Response("Inference service is not configured.", { status: 503 });
+  }
+  const groqProvider = inferenceUrl && inferenceToken
+    ? createGroq({ baseURL: inferenceUrl, apiKey: inferenceToken })
+    : groq;
+  const useGroq = Boolean(inferenceUrl || process.env.GROQ_API_KEY?.trim());
   const result = streamText({
-    model: google("gemini-3.5-flash-lite"),
+    model: useGroq ? groqProvider("openai/gpt-oss-20b") : google("gemini-3.5-flash-lite"),
+    abortSignal: req.signal,
     system: `${SYSTEM_PROMPT}\n\nCurrent canvas state:\n${canvasContext ?? NOT_OPEN}\n\nCurrent doc state:\n${docContext ?? NOT_OPEN}`,
     // No `execute` on any tool: they run in the browser against the live canvas and doc editors
     // (see hooks/use-workspace-agent-chat.ts), since that's where the real state lives.
     tools: agentToolDefs,
     messages: await convertToModelMessages(messages),
-    providerOptions: {
-      google: { thinkingConfig: { includeThoughts: true } },
-    },
-    // Charged only once Gemini answers, so a failed request (e.g. high demand) costs nothing.
+    providerOptions: useGroq
+      ? { groq: { reasoningEffort: "low", parallelToolCalls: false } }
+      : { google: { thinkingConfig: { includeThoughts: true } } },
+    // Count the prompt once the model answers.
     onFinish: async () => {
       if (ownerId) await recordPrompt(ownerId, user.id, workspaceId);
     },
   });
 
-  return result.toUIMessageStreamResponse({ sendReasoning: true });
+  return result.toUIMessageStreamResponse({
+    sendReasoning: true,
+    onError(error) {
+      const providerError = RetryError.isInstance(error) ? error.lastError : error;
+      if (useGroq && APICallError.isInstance(providerError) && providerError.statusCode === 429) {
+        return GROQ_RATE_LIMIT_ERROR;
+      }
+      if (
+        !useGroq &&
+        APICallError.isInstance(providerError) &&
+        (providerError.statusCode === 402 || /prepayment credits are depleted/i.test(providerError.message))
+      ) {
+        return GEMINI_BILLING_ERROR;
+      }
+      return "An error occurred.";
+    },
+  });
 }

@@ -7,6 +7,10 @@ export const FREE_MONTHLY_PROMPTS = 20;
 // Returned by /api/agent when the owner's monthly prompts are used up.
 export const PROMPT_LIMIT_ERROR = "prompt_limit_reached";
 
+// Streamed when Google blocks generation because of Gemini project billing.
+export const GEMINI_BILLING_ERROR = "gemini_billing_required";
+export const GROQ_RATE_LIMIT_ERROR = "groq_rate_limit_reached";
+
 export const UPGRADE_REASONS = {
   prompts: {
     title: "You're out of agent prompts",

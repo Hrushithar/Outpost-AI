@@ -30,5 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "tldraw-sync"]
+  "exclude": ["node_modules", "tldraw-sync", "services/inference"]
 }

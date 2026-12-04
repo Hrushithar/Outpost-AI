@@ -1,23 +1,28 @@
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/prisma";
-import { workspaceOwnerSelect } from "@/lib/billing";
+import { workspaceOwnerId, workspaceOwnerSelect } from "@/lib/billing";
 
 // Org workspaces are open to every member of that org; personal (org-less) ones only to their creator.
-export async function canAccessWorkspace(workspaceId: string) {
+export async function getAccessibleWorkspaceOwner(workspaceId: string) {
   const { userId, orgId } = await auth();
-  if (!userId) return false;
+  if (!userId) return null;
 
   const workspace = await prisma.workspace.findUnique({
     where: { id: workspaceId },
     select: workspaceOwnerSelect,
   });
-  if (!workspace) return false;
+  if (!workspace) return null;
 
-  if (!workspace.clerkOrgId) return workspace.creator.clerkId === userId;
-  if (workspace.clerkOrgId === orgId) return true;
+  const ownerId = workspaceOwnerId(workspace);
+  if (!workspace.clerkOrgId) return ownerId === userId ? ownerId : null;
+  if (ownerId === orgId) return ownerId;
 
   // The session only knows the active org, so check full membership for links into another org.
   const clerk = await clerkClient();
   const { data: memberships } = await clerk.users.getOrganizationMembershipList({ userId, limit: 100 });
-  return memberships.some((m) => m.organization.id === workspace.clerkOrgId);
+  return memberships.some((m) => m.organization.id === ownerId) ? ownerId : null;
+}
+
+export async function canAccessWorkspace(workspaceId: string) {
+  return (await getAccessibleWorkspaceOwner(workspaceId)) !== null;
 }

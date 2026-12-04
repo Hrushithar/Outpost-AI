@@ -1,0 +1,14 @@
+.git
+.next
+.vercel
+.clerk
+**/node_modules
+**/dist
+**/.env*
+**/coverage
+**/*.tsbuildinfo
+**/*.pem
+**/npm-debug.log*
+lib/generated/prisma
+next-env.d.ts
+tldraw-sync

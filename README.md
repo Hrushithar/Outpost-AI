@@ -11,7 +11,19 @@ Built step by step in a YouTube tutorial on the **roadsidecoder** channel.<br />
 
 </div>
 
-## What you'll build
+## Project status
+
+Outpost runs locally with Next.js. The first hosted deployment is planned for **Vercel**, using the root Next.js app and direct Groq calls. The NestJS, Redis, and Docker Compose setup is available as an optional local stack.
+
+Changes in this checkout:
+
+- Configured the existing Supabase PostgreSQL and Prisma setup, including separate pooled and migration connections. Applied the checked-in migrations to the development database.
+- Added Groq GPT-OSS 20B alongside Gemini, with streaming canvas and document tools and clearer provider error messages. Clerk workspace access and monthly prompt accounting stay in Next.js.
+- Verified that an active personal Pro test subscription with Clerk's `pdf_export` feature unlocks PDF downloads. Team and Enterprise entitlements apply to workspaces owned by their organization.
+- Added loading feedback for signed-in navigation, skipped a Clerk API round trip for returning users, and parallelized authorized workspace data and entitlement reads.
+- Added an optional authenticated NestJS inference service, a shared Redis request limit, and a Docker Compose setup with health checks for all three services.
+
+## Features
 
 - **An AI agent that works on two surfaces.** Ask for "a database schema, documented" and it draws the ERD on the canvas and writes the spec in the doc. Name a surface ("just the doc") and it sticks to it.
 - **A tldraw canvas** with a custom ERD table shape: editable columns, primary and foreign key badges, and arrows that snap to rows.
@@ -31,7 +43,9 @@ Built step by step in a YouTube tutorial on the **roadsidecoder** channel.<br />
 | Auth, orgs and billing | [Clerk](https://clerk.com) (Organizations and Clerk Billing)                   |
 | Database and realtime  | [Supabase](https://supabase.com) (Postgres and Realtime)                       |
 | ORM                    | [Prisma](https://www.prisma.io)                                                |
-| AI                     | [Vercel AI SDK](https://ai-sdk.dev) with Google Gemini                         |
+| AI                     | [Vercel AI SDK](https://ai-sdk.dev) with Groq or Google Gemini                 |
+| Optional local stack   | [NestJS](https://nestjs.com), [Redis](https://redis.io), and Docker Compose     |
+| Planned web hosting    | [Vercel](https://vercel.com)                                                   |
 | Canvas                 | [tldraw](https://tldraw.dev) and tldraw sync                                   |
 | Docs                   | [BlockNote](https://www.blocknotejs.org) and [Yjs](https://yjs.dev)            |
 | UI                     | [Tailwind CSS](https://tailwindcss.com) and [shadcn/ui](https://ui.shadcn.com) |
@@ -40,18 +54,18 @@ Built step by step in a YouTube tutorial on the **roadsidecoder** channel.<br />
 
 ### Prerequisites
 
-- Node.js 22 or later
-- Free accounts on [Clerk](https://clerk.com), [Supabase](https://supabase.com) and [Google AI Studio](https://aistudio.google.com)
+- Node.js 24 recommended (the version used by the Docker images)
+- Free accounts on [Clerk](https://clerk.com), [Supabase](https://supabase.com), and either [Groq](https://console.groq.com) or [Google AI Studio](https://aistudio.google.com)
 
 ### 1. Install
 
 ```bash
-git clone <this-repo-url> outpost
+git clone https://github.com/Hrushithar/Outpost-AI.git outpost
 cd outpost
-npm install
+npm ci
 ```
 
-`npm install` also generates the Prisma client.
+The install also generates the Prisma client.
 
 ### 2. Environment variables
 
@@ -67,8 +81,14 @@ Fill in `.env`. Each variable has a comment saying where to find it.
 | `DATABASE_URL`                                                     | Supabase → Connect: the **pooled** connection string (port 6543), with `?pgbouncer=true`      |
 | `DIRECT_URL`                                                       | Supabase → Connect: the **direct/session** connection string (port 5432), used for migrations |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → Project Settings → API                                                             |
-| `GOOGLE_GENERATIVE_AI_API_KEY`                                     | Google AI Studio → API keys                                                                   |
-| `NEXT_PUBLIC_TLDRAW_LICENSE_KEY`                                   | Optional in development (see [Deploying](#deploying))                                         |
+| `GROQ_API_KEY`                                                     | Groq Console → API keys. When configured, the agent uses `openai/gpt-oss-20b`.                |
+| `GOOGLE_GENERATIVE_AI_API_KEY`                                     | Google AI Studio → API keys. Used when neither Groq option is configured.                     |
+| `NEXT_PUBLIC_TLDRAW_SYNC_URL`                                      | Canvas WebSocket server base URL. An empty value uses tldraw's public demo rooms.             |
+| `NEXT_PUBLIC_TLDRAW_LICENSE_KEY`                                   | Optional locally. Use a license valid for the hosted domain.                                  |
+
+The four Clerk route settings in [`.env.example`](.env.example) point to `/sign-in`, `/sign-up`, and `/dashboard`. Keep the real `.env` private and out of Git.
+
+If migrations connect but the app reports invalid database credentials, compare both connection strings in Supabase and URL-encode special characters in the password portion. For example, encode a literal dollar sign as `%24` so Next.js loads it correctly.
 
 ### 3. Database
 
@@ -107,6 +127,8 @@ In the [Clerk dashboard](https://dashboard.clerk.com):
 
 Free plans are limited to 20 agent prompts a month and 3 workspaces. These numbers live in `lib/plan-limits.ts`.
 
+If a test subscription shows **Pro** as current but PDF export is locked, open **Billing → Subscription plans → User Plans → Pro → Features** and confirm it includes `pdf_export`. For an organization workspace, check the organization's active Team or Enterprise plan instead.
+
 ### 5. Supabase Realtime
 
 Doc collaboration uses **public** Realtime broadcast channels. In your Supabase project's Realtime settings, make sure public (non-private) channels are allowed.
@@ -114,7 +136,7 @@ Doc collaboration uses **public** Realtime broadcast channels. In your Supabase 
 ### 6. Run
 
 ```bash
-npm run dev
+npm run dev -- --hostname localhost
 ```
 
 Open [http://localhost:3000](http://localhost:3000). To try collaboration, sign in with two different accounts in two browser windows (for example a normal and a private window).
@@ -128,7 +150,7 @@ app/
   (main)/workspaces/        Kanban board of all workspaces
   (main)/workspace/[id]/    The workspace: doc, canvas and agent
   shared/[token]/           Public read-only view
-  api/agent/                The agent: Gemini, tools and prompt limits
+  api/agent/                The agent: model provider, tools and prompt limits
 actions/                    Server Actions (workspaces, docs, canvas, usage)
 components/                 Shared UI (a page's own components live in its _components/ folder)
   EntityTable/              The custom ERD table shape for tldraw
@@ -141,10 +163,55 @@ lib/
   plan-limits.ts            Free limits and upgrade messages
   supabase-yjs-provider.ts  Syncs the doc over Supabase Realtime
 prisma/                     Database schema and migrations
+services/inference/         NestJS Groq streaming service and optional Redis request budget
 tldraw-sync/                The canvas sync server (a Cloudflare Worker)
+compose.yaml                Local Next.js, NestJS, and Redis containers
 ```
 
-**How the agent works:** the agent's tools have no server-side implementation. Gemini decides which tool to call, and the browser runs it against the live canvas and doc editors, so collaborators see changes appear in real time. Every request sends a compact summary of both surfaces, so the agent can edit what's already there.
+**How the agent works:** the agent's tools have no server-side implementation. The model decides which tool to call, and the browser runs it against the live canvas and doc editors, so collaborators see changes appear in real time. Every request sends a compact summary of both surfaces, so the agent can edit what's already there.
+
+## Local NestJS inference service
+
+Next.js keeps sign-in, workspace permissions, agent tools, and prompt accounting. The optional NestJS service sends streaming Groq requests and returns the stream to Next.js. It listens on loopback and only accepts the configured internal bearer token.
+
+From the repository root:
+
+```bash
+npm --prefix services/inference ci
+npm --prefix services/inference run build
+npm --prefix services/inference start
+```
+
+The service reads `GROQ_API_KEY` and `INFERENCE_SERVICE_TOKEN` from the private root `.env`. Generate a shared token using `openssl rand -hex 32` and store it in `INFERENCE_SERVICE_TOKEN`. Set `INFERENCE_SERVICE_URL=http://127.0.0.1:3101/v1` in the same file and restart Next.js. The service listens on port 3101 unless `INFERENCE_SERVICE_PORT` is set. Its local health endpoint is `http://127.0.0.1:3101/health`.
+
+Start the service again whenever you restart your local stack. Without `INFERENCE_SERVICE_URL`, Next.js uses the original direct-provider setup. This service is intended for same-host development.
+
+### Optional Redis request limit
+
+When `INFERENCE_REDIS_URL` is set, NestJS shares a rolling 60-second request budget through Redis. Set `INFERENCE_REQUESTS_PER_MINUTE` to match your Groq request limit (default: 30). Service instances using the same Groq quota must share a Redis database and `INFERENCE_REDIS_KEY`. Redis stores short-lived request timestamps and random IDs. Groq still enforces its own token and daily limits.
+
+For local development, start a disposable Redis container and set `INFERENCE_REDIS_URL=redis://127.0.0.1:6379` in the private root `.env` before starting NestJS:
+
+```bash
+docker run --rm --detach --name outpost-redis --publish 127.0.0.1:6379:6379 redis:8-alpine redis-server --save '' --appendonly no
+```
+
+If configured Redis becomes unavailable, the inference service returns 503 until it reconnects. Leaving the URL empty runs the inference service without the shared request limit.
+
+## Run with Docker Compose
+
+With Docker running, fill in the Clerk, Supabase, database, and Groq settings in the root `.env` and set `INFERENCE_SERVICE_TOKEN` to a private random token (for example, generate it with `openssl rand -hex 32`). Apply the Prisma migrations to your Supabase development database separately using the database setup command above.
+
+From the repository root:
+
+```bash
+docker compose up --build --detach --wait
+docker compose ps
+```
+
+Open [http://localhost:3001](http://localhost:3001). Set `OUTPOST_PORT` in `.env` to use a different host port. Compose starts and health-checks Next.js, NestJS and Redis. Only Next.js is published to the host, on loopback. Private settings are supplied at runtime. Rebuild after changing browser-facing `NEXT_PUBLIC_*` values.
+
+The stack uses your existing Supabase database and Clerk development instance. Redis stores temporary request timestamps in this stack. Shut it down with `docker compose down`. The non-Docker development workflow remains available.
 
 ## Scaling up
 
@@ -157,20 +224,32 @@ Outpost runs on free tiers out of the box. As you grow, here's how to scale each
 | Billing uses Clerk's **development gateway**.                                                                                                                                         | Connect your own Stripe account in Clerk before taking real payments.                                                                                                   |
 | Clerk Billing is in public beta, and its components are **experimental**.                                                                                                             | `@clerk/nextjs` and `@clerk/ui` are pinned to exact versions. Keep them pinned, and test before upgrading.                                                              |
 
-## Deploying
+## Deploying on Vercel
 
-1. Deploy the canvas sync server (free, no domain needed) and set `NEXT_PUBLIC_TLDRAW_SYNC_URL` to the URL it prints:
+The first hosted deployment is planned for **Vercel**. Deploy the root Next.js app with the Next.js framework preset, Node.js 24, and the default build command. Vercel runs the app and its agent endpoint. PostgreSQL and document realtime stay in Supabase, authentication and billing stay in Clerk, and the agent calls Groq directly.
 
-   ```bash
-   cd tldraw-sync
-   npm install
-   npx wrangler login
-   npm run deploy
-   ```
+1. [Import the repository](https://vercel.com/docs/git) and choose its root directory. Start with a Preview deployment backed by a Clerk development instance and a Supabase development database.
+2. In [Vercel environment variables](https://vercel.com/docs/environment-variables), add `DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and `GROQ_API_KEY`. Copy the four Clerk route settings from `.env.example`. Leave `INFERENCE_SERVICE_*`, `INFERENCE_REDIS_*`, and `OUTPOST_DOCKER_BUILD` unset for direct Groq on Vercel.
+3. Apply migrations to the target database separately with `npx prisma migrate deploy`. Set `DIRECT_URL` in the environment where you run that command. The Vercel build generates the client through the existing install script.
+4. Use the preview to check sign-in, workspace creation, agent output on both surfaces, and document and canvas PDF export under the intended plan.
 
-2. Deploy to [Vercel](https://vercel.com) and add the same environment variables.
-3. Get a free **hobby license** from [tldraw.dev](https://tldraw.dev/pricing) and set `NEXT_PUBLIC_TLDRAW_LICENSE_KEY`. Without a key, tldraw shows a "Get a license for production" watermark.
-4. For real payments, connect Stripe in Clerk Billing.
+Before using the hosted app with real users or private workspace data:
+
+- Configure a custom domain and the live Clerk keys in Vercel's Production environment. Recheck the production plan features, including `pdf_export`, and connect Stripe in Clerk for real payments. [Clerk's Vercel guide](https://clerk.com/docs/guides/development/deployment/vercel)
+- Set `NEXT_PUBLIC_TLDRAW_LICENSE_KEY` to a [tldraw license](https://tldraw.dev/sdk-features/license-key) valid for the deployment domain. Host your own canvas sync and set its base URL in `NEXT_PUBLIC_TLDRAW_SYNC_URL`. The included Cloudflare Worker can be deployed with the following commands:
+
+  ```bash
+  cd tldraw-sync
+  npm ci
+  npx wrangler login
+  npm run deploy
+  ```
+
+- Protect both collaboration surfaces before using private data. The current document channels are public, and the included canvas Worker routes by room ID without verifying workspace membership. Use authorized Supabase Realtime channels and authenticate canvas WebSocket connections. The public tldraw demo is for prototypes only.
+
+## Verification
+
+Development checks have covered lint, TypeScript, a production build, Clerk and PostgreSQL connectivity, Groq tool-call streaming, PDF download on the test Pro plan, and the Docker stack's health, database connectivity, and Redis request counting. A full signed-in regression pass and the first Vercel deployment are still pending.
 
 ## Scripts
 

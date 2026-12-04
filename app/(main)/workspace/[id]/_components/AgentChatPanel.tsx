@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { MicButton } from "@/components/MicButton";
 import { useUpgradeDialog } from "@/components/UpgradeDialog";
-import { PROMPT_LIMIT_ERROR, UPGRADE_REASONS } from "@/lib/plan-limits";
+import { GEMINI_BILLING_ERROR, GROQ_RATE_LIMIT_ERROR, PROMPT_LIMIT_ERROR, UPGRADE_REASONS } from "@/lib/plan-limits";
 import { submitOnEnter } from "@/lib/utils";
 
 export function AgentChatPanel({ chat, isReady }: { chat: WorkspaceAgentChat; isReady: boolean }) {
@@ -118,7 +118,10 @@ export function AgentChatPanel({ chat, isReady }: { chat: WorkspaceAgentChat; is
               </p>
             )}
             {error && (
-              <p className="rounded-md border border-white/10 bg-white/3 px-3 py-2 text-xs text-muted-foreground">
+              <p
+                role="alert"
+                className="rounded-md border border-white/10 bg-white/3 px-3 py-2 text-xs text-muted-foreground"
+              >
                 {error.message.includes(PROMPT_LIMIT_ERROR) ? (
                   <>
                     You&apos;re out of agent prompts this month.{" "}
@@ -130,6 +133,10 @@ export function AgentChatPanel({ chat, isReady }: { chat: WorkspaceAgentChat; is
                       Upgrade
                     </button>
                   </>
+                ) : error.message === GEMINI_BILLING_ERROR ? (
+                  "Gemini project billing is blocking the agent. Check billing in Google AI Studio or use a key from an active Gemini project."
+                ) : error.message === GROQ_RATE_LIMIT_ERROR ? (
+                  "Groq’s usage limit was reached. Try again after the limit resets."
                 ) : (
                   "Something went wrong. Try sending that again."
                 )}
