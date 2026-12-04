@@ -7,6 +7,7 @@ import {
   Controller,
   Get,
   Headers,
+  Inject,
   Module,
   Post,
   Res,
@@ -29,7 +30,7 @@ class InferenceController {
   private readonly groqKey = process.env.GROQ_API_KEY?.trim();
   private readonly token = process.env.INFERENCE_SERVICE_TOKEN?.trim();
 
-  constructor(private readonly requestBudget: RequestBudget) {
+  constructor(@Inject(RequestBudget) private readonly requestBudget: RequestBudget) {
     if (!this.groqKey || !this.token || this.token.length < 32) {
       throw new Error("Set GROQ_API_KEY and an INFERENCE_SERVICE_TOKEN of at least 32 characters.");
     }

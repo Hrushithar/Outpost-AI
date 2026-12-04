@@ -13,7 +13,7 @@ Built step by step in a YouTube tutorial on the **roadsidecoder** channel.<br />
 
 ## Project status
 
-Outpost runs locally with Next.js. The first hosted deployment is planned for **Vercel**, using the root Next.js app and direct Groq calls. The NestJS, Redis, and Docker Compose setup is available as an optional local stack.
+Outpost runs locally with Next.js. The first hosted deployment is planned for **Vercel Services**, with Next.js serving the site and calling NestJS for Groq inference over a private service binding. Docker Compose remains available for local testing with Redis.
 
 Changes in this checkout:
 
@@ -166,6 +166,7 @@ prisma/                     Database schema and migrations
 services/inference/         NestJS Groq streaming service and optional Redis request budget
 tldraw-sync/                The canvas sync server (a Cloudflare Worker)
 compose.yaml                Local Next.js, NestJS, and Redis containers
+vercel.json                 Hosted Next.js and NestJS services, public routing, and private binding
 ```
 
 **How the agent works:** the agent's tools have no server-side implementation. The model decides which tool to call, and the browser runs it against the live canvas and doc editors, so collaborators see changes appear in real time. Every request sends a compact summary of both surfaces, so the agent can edit what's already there.
@@ -226,12 +227,14 @@ Outpost runs on free tiers out of the box. As you grow, here's how to scale each
 
 ## Deploying on Vercel
 
-The first hosted deployment is planned for **Vercel**. Deploy the root Next.js app with the Next.js framework preset, Node.js 24, and the default build command. Vercel runs the app and its agent endpoint. PostgreSQL and document realtime stay in Supabase, authentication and billing stay in Clerk, and the agent calls Groq directly.
+Import the repository root as a [Vercel Services](https://vercel.com/kb/guide/vercel-services) project with Node.js 24. The root `vercel.json` defines the public Next.js app and the private NestJS inference service. Clients still send agent prompts to Next.js at `/api/agent`; Next.js authenticates the user and calls NestJS using the platform-injected `INFERENCE_SERVICE_ORIGIN` and a shared bearer token. NestJS calls Groq. PostgreSQL and document realtime stay in Supabase, and authentication and billing stay in Clerk.
 
-1. [Import the repository](https://vercel.com/docs/git) and choose its root directory. Start with a Preview deployment backed by a Clerk development instance and a Supabase development database.
-2. In [Vercel environment variables](https://vercel.com/docs/environment-variables), add `DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and `GROQ_API_KEY`. Copy the four Clerk route settings from `.env.example`. Leave `INFERENCE_SERVICE_*`, `INFERENCE_REDIS_*`, and `OUTPOST_DOCKER_BUILD` unset for direct Groq on Vercel.
+1. [Import the repository](https://vercel.com/docs/git) with its root directory and the **Services** framework preset. Start with a Preview deployment backed by a Clerk development instance and a Supabase development database.
+2. In [Vercel environment variables](https://vercel.com/docs/environment-variables), add `DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, and `GROQ_API_KEY`. Copy the four Clerk route settings from `.env.example`. Set `INFERENCE_SERVICE_TOKEN` to a random token of at least 32 characters (for example, generate one with `openssl rand -hex 32`). Leave `INFERENCE_SERVICE_ORIGIN` for Vercel to inject. Leave the local `INFERENCE_SERVICE_URL`, `INFERENCE_SERVICE_HOST`, `INFERENCE_SERVICE_PORT`, and `OUTPOST_DOCKER_BUILD` unset on Vercel.
 3. Apply migrations to the target database separately with `npx prisma migrate deploy`. Set `DIRECT_URL` in the environment where you run that command. The Vercel build generates the client through the existing install script.
 4. Use the preview to check sign-in, workspace creation, agent output on both surfaces, and document and canvas PDF export under the intended plan.
+
+Redis is optional on Vercel. To enable the shared request budget, set `INFERENCE_REDIS_URL` to a hosted Redis endpoint reachable by Vercel. Leave it unset to rely on Groq's API quotas and Outpost's existing monthly plan limits.
 
 Before using the hosted app with real users or private workspace data:
 

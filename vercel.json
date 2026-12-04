@@ -1,0 +1,29 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "app": {
+      "root": ".",
+      "framework": "nextjs",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "inference",
+          "format": "url",
+          "env": "INFERENCE_SERVICE_ORIGIN"
+        }
+      ]
+    },
+    "inference": {
+      "root": "services/inference",
+      "framework": "nestjs"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "app"
+      }
+    }
+  ]
+}

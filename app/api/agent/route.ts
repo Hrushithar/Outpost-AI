@@ -64,7 +64,10 @@ export async function POST(req: Request) {
     if (used >= limit) return Response.json({ error: PROMPT_LIMIT_ERROR, used, limit }, { status: 402 });
   }
 
-  const inferenceUrl = process.env.INFERENCE_SERVICE_URL?.trim();
+  const inferenceOrigin = process.env.INFERENCE_SERVICE_ORIGIN?.trim();
+  const inferenceUrl = inferenceOrigin
+    ? new URL("/v1", inferenceOrigin).toString()
+    : process.env.INFERENCE_SERVICE_URL?.trim();
   const inferenceToken = process.env.INFERENCE_SERVICE_TOKEN?.trim();
   if (inferenceUrl && !inferenceToken) {
     return new Response("Inference service is not configured.", { status: 503 });
